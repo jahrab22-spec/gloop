@@ -9,7 +9,9 @@
   const W = 360, UPM = 20, GRAV = 1500, R = 13;
   const VMIN = 300, VMAX = 1020, DEAD = 12;
   const STEP = 1 / 240;
-  const GRIP_WALL = 0.9, GRIP_CEIL = 0.45;
+  const GRIP_WALL = 0.9, GRIP_CEIL = 0.75;
+  // ceiling drip: after the grip runs out GLOOP oozes down a little (still stuck, still flingable), then drops gently
+  const DRIP_ACC = 160, DRIP_VMAX = 70, DRIP_LEN = 15, FLOAT_T = 0.35;
   const SPK_T = 1, SPK_B = 2, SPK_L = 4, SPK_R = 8;
   const BN = 16;
   const FLOOR_VIEW = 0.74; // menu: floor top sits at 74% of the screen (matches CSS --floor)
@@ -140,7 +142,7 @@
     const seed = mode === 'daily' ? hashStr('gloop-' + todayStr()) : (Math.random() * 4294967296) >>> 0;
     level = Level.create(seed);
     const fl = level.plats[0];
-    P = { x: W / 2, y: -R, vx: 0, vy: 0, st: 'stuck', dead: false, ign: null, ignT: 0, minY: -R, airT: 0, slipCarry: null,
+    P = { x: W / 2, y: -R, vx: 0, vy: 0, st: 'stuck', dead: false, ign: null, ignT: 0, minY: -R, airT: 0, slipCarry: null, floatT: 0,
       att: { p: fl, ox: W / 2 - fl.x, oy: -R - fl.y, nx: 0, ny: -1, n0x: 0, n0y: -1, t: 0, vt: 0, slip: false } };
     blob = makeBlob(P.x, P.y);
     lava = { y: 340, v: 0, on: false };
@@ -217,7 +219,9 @@
 
   function airStep(h) {
     P.airT += h;
-    P.vy += GRAV * h;
+    let g = 1;
+    if (P.floatT > 0) { g = 0.45 + 0.55 * (1 - P.floatT / FLOAT_T); P.floatT -= h; }
+    P.vy += GRAV * g * h;
     P.vx *= 1 - 0.02 * h;
     P.x += P.vx * h; P.y += P.vy * h;
     if (P.ignT > 0) P.ignT -= h;
@@ -298,7 +302,12 @@
       if (floor) a.vt *= Math.max(0, 1 - 0.6 * h);
       a.ox += tx * a.vt * h; a.oy += ty * a.vt * h;
     } else {
-      if (ceil && a.t > GRIP_CEIL) { Sound.sfx.slip(); detach(p.vx, p.vy + 30); return; }
+      if (ceil && a.t > GRIP_CEIL) {
+        if (!a.drip) { a.drip = 0.01; a.slip = true; Sound.sfx.slip(); }
+        a.vt = Math.min(a.vt + DRIP_ACC * h, DRIP_VMAX);
+        a.drip += a.vt * h;
+        if (a.drip > DRIP_LEN) { P.x = p.x + a.ox; P.y = p.y + a.oy + a.drip; detach(p.vx, p.vy + a.vt * 0.5); P.floatT = FLOAT_T; return; }
+      }
       if (!floor && !ceil && a.t > GRIP_WALL) {
         if (!a.slip) { a.slip = true; Sound.sfx.slip(); }
         a.vt = Math.min(a.vt + 420 * h, 190);
@@ -312,14 +321,17 @@
     if (!c || c.nx * a.n0x + c.ny * a.n0y < lim) {
       let vx = p.vx, vy = p.vy;
       if (p.type === 'ice') { vx += tx * a.vt; vy += ty * a.vt; }
+      else if (a.drip) { P.y += a.drip; vy += a.vt * 0.5; }
       else if (a.slip) vy += a.vt;
       detach(vx, vy);
+      if (a.drip) P.floatT = FLOAT_T;
       return;
     }
     if (c.deadly) { die('spike', p, c); return; }
     P.x = c.cx + c.nx * R; P.y = c.cy + c.ny * R;
     a.nx = c.nx; a.ny = c.ny; a.ox = P.x - p.x; a.oy = P.y - p.y;
     if (Math.abs(c.nx) > 0.98 || Math.abs(c.ny) > 0.98) { a.n0x = c.nx; a.n0y = c.ny; }
+    if (a.drip) { P.y += a.drip; return; }
     // sliding into other things
     if (a.vt !== 0) {
       const plats = level.plats;
@@ -340,8 +352,8 @@
     const a = P.att;
     P.st = 'air'; P.vx = vx; P.vy = vy; P.airT = 0;
     P.ign = a.p; P.ignT = 0.08;
-    P.slipCarry = a.slip ? { t: simTime, vt: a.vt } : null;
-    P.att = null;
+    P.slipCarry = a.slip && !a.drip ? { t: simTime, vt: a.vt } : null;
+    P.att = null; P.floatT = 0;
   }
 
   function aimFrom(dx, dy) {
@@ -375,7 +387,7 @@
     if (lava.on && lava.y - P.y < 80) pop(P.x, P.y - 28, 'CLOSE ONE!', '#ffd23f', 18);
     P.x += P.att.nx * 1.5; P.y += P.att.ny * 1.5;
     P.vx = a.dx * sp + p.vx * 0.6; P.vy = a.dy * sp + p.vy * 0.6;
-    P.st = 'air'; P.ign = p; P.ignT = 0.07; P.att = null; P.airT = 0; P.slipCarry = null; chain = 0;
+    P.st = 'air'; P.ign = p; P.ignT = 0.07; P.att = null; P.airT = 0; P.slipCarry = null; P.floatT = 0; chain = 0;
     Sound.sfx.launch(a.pow);
     buzz(6);
     const s = skin();
@@ -941,6 +953,12 @@
 
   function drawBlob() {
     const pts = blob.pts, s = skin();
+    if (P.st === 'stuck' && P.att && P.att.drip > 0.5) {
+      const d = P.att.drip, top = P.y - d - R, w = Math.max(2.5, 9 - d * 0.4);
+      ctx.fillStyle = s.base; ctx.strokeStyle = s.dark; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(P.x - w - 2, top); ctx.quadraticCurveTo(P.x - w * 0.4, top + (d + R) * 0.55, P.x - w, P.y - R * 0.4);
+      ctx.lineTo(P.x + w, P.y - R * 0.4); ctx.quadraticCurveTo(P.x + w * 0.4, top + (d + R) * 0.55, P.x + w + 2, top); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     let mx = 0, my = 0;
     for (const p of pts) { mx += p.x; my += p.y; }
     mx /= BN; my /= BN;
