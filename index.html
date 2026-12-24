@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>GLOOP</title>
+<meta name="claude:search" content="GLOOP is a one-thumb physics climbing game for phones. Drag back and release to fling a squishy slime blob that sticks to walls and ledges, and climb a generated tower while lava rises below. Icy, bouncy, crumbling, moving and spiked surfaces, unlockable blob skins and a daily tower challenge with a shareable result. A slingshot platformer in the style of hypercasual mobile arcade games.">
+<meta name="theme-color" content="#20131a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GLOOP">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/fredoka.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/lilita-one.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Fredoka;font-style:normal;font-weight:300 700;font-display:swap;src:url(fonts/fredoka.woff2) format("woff2")}
+@font-face{font-family:"Lilita One";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/lilita-one.woff2) format("woff2")}
+:root{--floor:74%;--lime:#8fe03a;--lime-d:#3c8a17;--cream:#fff4e2;--ink:#21141b;--lava:#ff5a1f;--gem:#4fe3f7;--top:env(safe-area-inset-top,0px);--bot:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:#170d12;color:var(--cream);font:600 16px/1.3 Fredoka,ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;overscroll-behavior:none;display:grid;place-items:center}
+#app{position:relative;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:#20131a;container-type:size}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#side{display:none}
+@media (min-aspect-ratio:3/4){
+  body{background:radial-gradient(90% 55% at 50% 120%,#ff5a1f40,transparent 70%),radial-gradient(60% 40% at 50% -10%,#8fe03a1f,transparent 70%),#170d12}
+  #app{height:min(calc(100dvh - 56px),940px);width:calc(min(calc(100dvh - 56px),940px) * .5);border-radius:30px;box-shadow:0 0 0 7px #2c1a23,0 0 0 9px #3d2733,0 30px 90px #000c}
+  #side{display:block;position:fixed;bottom:12px;left:0;right:0;text-align:center;font-size:13px;color:#fff4e299}
+}
+.hidden{display:none!important}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.layer{position:absolute;inset:0;pointer-events:none}
+.layer button,.layer textarea{pointer-events:auto}
+.btn{background:var(--cream);color:var(--ink);font-weight:700;font-size:17px;min-height:46px;padding:0 20px;border-radius:999px;box-shadow:0 4px 0 #0000004d;transition:transform .08s,box-shadow .08s}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #0000004d}
+.btn.go{background:var(--lime);font-size:24px;min-height:60px;padding:0 44px;box-shadow:0 5px 0 var(--lime-d);font-family:"Lilita One",Fredoka,sans-serif;font-weight:400;letter-spacing:1px}
+.btn.go:active{box-shadow:0 2px 0 var(--lime-d)}
+.btn:disabled{opacity:.5}
+.gem{display:inline-block;width:11px;height:11px;transform:rotate(45deg);border-radius:2px;background:linear-gradient(135deg,#e6feff,#4fe3f7 45%,#0b6f88);box-shadow:0 0 0 1.5px #0b6f88}
+.pill{display:inline-flex;align-items:center;gap:8px;background:#00000059;border-radius:999px;padding:7px 13px;font-weight:700;font-size:16px}
+
+/* HUD */
+#hud .h{position:absolute;top:calc(var(--top) + 10px);left:0;right:0;text-align:center;font-family:"Lilita One",Fredoka,sans-serif;font-size:50px;line-height:1;text-shadow:0 3px 0 #0007,0 0 14px #0006}
+#hud .h small{font-size:24px;margin-left:2px}
+#hBest{display:block;font-family:Fredoka,sans-serif;font-size:13px;font-weight:600;text-shadow:0 1px 3px #000a;opacity:.9;margin-top:4px}
+#hud .pill{position:absolute;right:12px;top:calc(var(--top) + 14px)}
+#pauseBtn{position:absolute;left:12px;top:calc(var(--top) + 10px);width:44px;height:44px;border-radius:50%;background:#00000059;display:grid;place-items:center}
+#pauseBtn::before{content:"";width:12px;height:15px;border-left:4px solid var(--cream);border-right:4px solid var(--cream);box-sizing:border-box}
+#hint{position:absolute;left:0;right:0;top:calc(var(--floor) - 170px);text-align:center;font-size:18px;font-weight:700;text-shadow:0 2px 0 #0008;opacity:0;transition:opacity .25s}
+#hint.show{opacity:1}
+
+/* menu */
+#menu{transition:opacity .2s}
+#menu.away{opacity:0}
+#menu::before{content:"";position:absolute;left:0;right:0;top:0;height:50%;background:linear-gradient(#1b1016f2,#1b1016bf 62%,#1b101600)}
+#menu .bar{position:absolute;top:calc(var(--top) + 12px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:center}
+#muteBtn{width:44px;height:44px;border-radius:50%;background:#00000059;display:grid;place-items:center}
+#muteBtn svg{width:22px;height:22px}
+#muteBtn .x{display:none}
+#muteBtn.off .w{display:none}
+#muteBtn.off .x{display:inline}
+.logo-wrap{position:absolute;top:calc(var(--top) + 9%);left:0;right:0;text-align:center}
+.logo{margin:0;font-family:"Lilita One",Fredoka,sans-serif;font-weight:400;font-size:84px;font-size:min(27cqw,120px);line-height:.95;color:var(--lime);letter-spacing:1px;text-shadow:0 4px 0 #5fb52a,0 9px 0 var(--lime-d),0 16px 26px #000a;position:relative;display:inline-block}
+.drip{position:absolute;top:82%;width:9px;border-radius:0 0 6px 6px;background:var(--lime);box-shadow:0 5px 0 var(--lime-d);animation:drip 3.2s ease-in-out infinite}
+.drip:nth-child(1){left:18%;height:22px}
+.drip:nth-child(2){left:47%;height:34px;animation-delay:-1.1s}
+.drip:nth-child(3){left:79%;height:16px;animation-delay:-2.2s}
+@keyframes drip{0%,100%{transform:scaleY(1);transform-origin:top}50%{transform:scaleY(1.45);transform-origin:top}}
+.tag{margin:16px 0 0;font-size:18px;font-weight:700;opacity:.92}
+.modes{display:inline-flex;margin-top:20px;background:#00000059;border-radius:999px;padding:4px}
+.modes button{min-height:42px;padding:0 18px;border-radius:999px;font-weight:700;font-size:16px;color:#fff4e2cc}
+.modes button.on{background:var(--cream);color:var(--ink)}
+#mBest{margin-top:12px;font-size:15px;opacity:.85}
+.skrow{display:flex;align-items:center;gap:14px}
+#skName{min-width:120px}
+.arrow{width:46px;height:46px;border-radius:50%;background:#fff4e2e6;color:var(--ink);font-size:28px;line-height:1;font-weight:700;display:grid;place-items:center;box-shadow:0 3px 0 #0005}
+.arrow:active{transform:translateY(2px);box-shadow:0 1px 0 #0005}
+.skinfo{position:absolute;left:0;right:0;top:calc(var(--floor) + 26px);text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+#skName{font-family:"Lilita One",Fredoka,sans-serif;font-size:24px;color:var(--cream);text-shadow:0 2px 0 #0007}
+#skState{font-size:13px;color:var(--ink);opacity:.75;min-height:16px}
+#skBuy{display:inline-flex;align-items:center;gap:8px}
+.mhint{position:absolute;left:0;right:0;top:calc(var(--floor) - 168px);text-align:center;font-size:18px;font-weight:700;text-shadow:0 2px 0 #0008;animation:bob 1.6s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-4px)}}
+
+/* banner + toast */
+#banner{position:absolute;left:0;right:0;top:24%;text-align:center;opacity:0;pointer-events:none}
+#banner.show{animation:ban 1.3s ease-out}
+#bBig{display:block;font-family:"Lilita One",Fredoka,sans-serif;font-size:44px;line-height:1;color:var(--cream);text-shadow:0 4px 0 #0008}
+#bSmall{display:block;font-size:15px;margin-top:6px;font-weight:700;opacity:.85}
+@keyframes ban{0%{opacity:0;transform:scale(.6)}12%{opacity:1;transform:scale(1.08)}22%{transform:scale(1)}78%{opacity:1}100%{opacity:0;transform:translateY(-14px)}}
+#toast{position:absolute;left:50%;top:calc(var(--top) + 88px);transform:translate(-50%,-8px);background:#fff4e2;color:var(--ink);padding:10px 16px;border-radius:14px;font-weight:700;font-size:15px;box-shadow:0 4px 0 #0005;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;width:max-content;max-width:88%;text-align:center}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* game over + pause */
+.dim{position:absolute;inset:0;display:grid;place-items:center;background:#120a0ea6;pointer-events:auto;padding:var(--top) 0 var(--bot)}
+.card{background:var(--cream);color:var(--ink);border-radius:28px;padding:20px 20px 18px;width:min(88%,340px);text-align:center;box-shadow:0 10px 0 #0006;animation:pop .4s cubic-bezier(.2,1.5,.4,1)}
+@keyframes pop{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}
+.card h2{margin:0;font-family:"Lilita One",Fredoka,sans-serif;font-weight:400;font-size:40px;line-height:1;color:var(--lava);letter-spacing:1px}
+.big{font-family:"Lilita One",Fredoka,sans-serif;font-size:76px;line-height:1;margin-top:8px}
+.big small{font-size:34px}
+#oZone{font-size:14px;opacity:.7;margin-top:2px}
+#oNew{display:inline-block;margin-top:10px;background:var(--lime);color:var(--ink);border-radius:999px;padding:5px 14px;font-weight:700;font-size:15px;box-shadow:0 3px 0 var(--lime-d);animation:wig 1s ease-in-out infinite}
+@keyframes wig{50%{transform:rotate(-3deg) scale(1.05)}}
+#oBest{font-size:14px;opacity:.7;margin-top:8px}
+.stats{display:flex;align-items:center;justify-content:center;gap:10px;margin:14px 0 4px;background:#21141b0f;border-radius:16px;padding:10px}
+.stats b{font-size:24px}
+.stats .gem{width:14px;height:14px}
+#oGemsNote{font-size:12px;opacity:.65;text-align:left;line-height:1.2}
+#oNext{margin:10px 0 2px;text-align:left;font-size:13px}
+#oNext .row{display:flex;align-items:center;gap:8px;margin-bottom:5px}
+#oNextDot{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 -2px 0 #0003}
+#oNextTxt{margin-left:auto;opacity:.7}
+.track{height:10px;background:#21141b1a;border-radius:99px;overflow:hidden}
+#oNextBar{height:100%;background:linear-gradient(90deg,#4fe3f7,#8fe03a);border-radius:99px;transition:width .6s}
+.card .btn.go{width:100%;margin-top:14px}
+.card .row2{display:flex;gap:10px;margin-top:10px}
+.card .row2 .btn{flex:1;background:#21141b14;box-shadow:none;font-size:16px}
+#copyBox textarea{width:100%;height:96px;margin-top:10px;border:2px solid #21141b33;border-radius:12px;padding:8px;font:500 14px/1.35 Fredoka,system-ui,sans-serif;color:var(--ink);background:#fff;resize:none;user-select:text;-webkit-user-select:text}
+#over.lock .btn{pointer-events:none}
+.bar-r{display:flex;gap:8px;align-items:center}
+.inst{min-height:44px;padding:0 16px;border-radius:999px;background:var(--lime);color:var(--ink);font-weight:700;font-size:15px;box-shadow:0 3px 0 var(--lime-d)}
+.inst:active{transform:translateY(2px);box-shadow:0 1px 0 var(--lime-d)}
+.help-card{text-align:left}
+.help-card h2{text-align:center;margin-bottom:6px}
+.help-card ol{margin:10px 0 4px;padding-left:22px;font-size:16px;line-height:1.45}
+.help-card li{margin:6px 0}
+.help-card svg{vertical-align:-4px}
+.pause-card{display:flex;flex-direction:column;gap:12px}
+.pause-card .btn{width:100%}
+.pause-card .btn:not(.go){background:#21141b14;box-shadow:none}
+@container (max-height:780px){
+  .logo-wrap{top:max(calc(var(--top) + 5%),calc(var(--top) + 60px))}
+  .logo{font-size:min(24cqw,90px)}
+  .tag{margin-top:10px;font-size:16px}
+  .modes{margin-top:12px}
+  .modes button{min-height:40px}
+  #mBest{margin-top:9px}
+}
+@container (max-height:640px){
+  #mBest,.mhint{display:none}
+  .logo{font-size:min(20cqw,72px)}
+}
+@media (prefers-reduced-motion:reduce){.drip,.mhint,#oNew{animation:none}#banner.show{animation-duration:.01s}}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="c" aria-label="GLOOP game: drag back and release to fling the slime"></canvas>
+
+  <div id="hud" class="layer hidden">
+    <button id="pauseBtn" aria-label="Pause"></button>
+    <div class="h"><span id="hNum">0</span><small>m</small><span id="hBest"></span></div>
+    <div class="pill"><i class="gem"></i><span id="gNum">0</span></div>
+  </div>
+  <div id="hint" class="layer">Drag back, release to fling</div>
+
+  <div id="menu" class="layer">
+    <div class="bar">
+      <div class="pill"><i class="gem"></i><span id="mGems">0</span></div>
+      <div class="bar-r">
+      <button id="installBtn" class="inst hidden">Install app</button>
+      <button id="muteBtn" aria-label="Sound on">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff4e2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="#fff4e2"/><path class="w" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="x" d="M16 9.5l5 5m0-5l-5 5"/></svg>
+      </button>
+      </div>
+    </div>
+    <div class="logo-wrap">
+      <h1 class="logo">GLOOP<span class="drip"></span><span class="drip"></span><span class="drip"></span></h1>
+      <p class="tag">Fling. Stick. Climb.</p>
+      <div class="modes" role="group" aria-label="Mode">
+        <button id="mEndless" class="on" aria-pressed="true">Endless</button>
+        <button id="mDaily" aria-pressed="false">Daily</button>
+      </div>
+      <div id="mBest"></div>
+    </div>
+    <div class="mhint">Drag back, release to fling</div>
+    <div class="skinfo">
+      <div class="skrow">
+        <button id="skPrev" class="arrow" aria-label="Previous skin">&#8249;</button>
+        <b id="skName">Lime</b>
+        <button id="skNext" class="arrow" aria-label="Next skin">&#8250;</button>
+      </div>
+      <button id="skBuy" class="btn hidden">Unlock <i class="gem"></i><span id="skPrice">0</span></button>
+      <span id="skState"></span>
+    </div>
+  </div>
+
+  <div id="banner" aria-live="polite"><b id="bBig"></b><span id="bSmall"></span></div>
+  <div id="toast" role="status"></div>
+
+  <div id="over" class="layer dim hidden">
+    <div class="card">
+      <h2 id="oTitle">MELTED!</h2>
+      <div class="big"><span id="oNum">0</span><small>m</small></div>
+      <div id="oZone"></div>
+      <div id="oNew" class="hidden">New best!</div>
+      <div id="oBest"></div>
+      <div class="stats"><i class="gem"></i><b id="oGems">+0</b><span id="oGemsNote"></span></div>
+      <div id="oNext">
+        <div class="row"><span id="oNextDot"></span>Next skin: <b id="oNextName"></b><span id="oNextTxt"></span></div>
+        <div class="track"><div id="oNextBar"></div></div>
+      </div>
+      <button id="oRetry" class="btn go">Retry</button>
+      <div class="row2"><button id="oShare" class="btn">Copy result</button><button id="oMenu" class="btn">Menu</button></div>
+      <div id="copyBox" class="hidden"><textarea id="copyText" readonly aria-label="Result text"></textarea></div>
+    </div>
+  </div>
+
+  <div id="iosHelp" class="layer dim hidden">
+    <div class="card help-card">
+      <h2>Install GLOOP</h2>
+      <ol>
+        <li>Tap the <b>Share</b> button <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#21141b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 7.5 12 3l4.5 4.5"/><path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></svg> in Safari.</li>
+        <li>Choose <b>Add to Home Screen</b>.</li>
+        <li>Open GLOOP from your home screen. It plays full screen, even offline.</li>
+      </ol>
+      <button id="iosOk" class="btn go">Got it</button>
+    </div>
+  </div>
+
+  <div id="pause" class="layer dim hidden">
+    <div class="card pause-card">
+      <h2>Paused</h2>
+      <button id="pResume" class="btn go">Resume</button>
+      <button id="pRestart" class="btn">Restart</button>
+      <button id="pMenu" class="btn">Menu</button>
+    </div>
+  </div>
+</div>
+<p id="side">Best on a phone. Mouse works too: drag back, release to fling.</p>
+<script src="audio.js"></script>
+<script src="level.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
