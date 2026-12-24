@@ -71,11 +71,12 @@
   const STANDALONE = (() => { try { return matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone === true; } catch (e) { return false; } })();
   const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function buzz(p) {
+    if (save && save.haptics === false) return;
     try {
       if (PLUG.Haptics) {
         const n = Array.isArray(p) ? 40 : p;
         PLUG.Haptics.impact({ style: n < 10 ? 'LIGHT' : n < 25 ? 'MEDIUM' : 'HEAVY' });
-      } else if (navigator.vibrate) navigator.vibrate(p);
+      } else if (navigator.vibrate && !(navigator.userActivation && !navigator.userActivation.hasBeenActive)) navigator.vibrate(p);
     } catch (e) { /* ignore */ }
   }
   function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -92,7 +93,7 @@
   // ---------- save ----------
   const KEY = 'gloop.save.v1';
   function defSave() {
-    return { best: 0, gems: 0, skin: 0, owned: [0], seen: {}, tips: {}, mute: false, daily: { d: '', best: 0, tries: 0 }, runs: 0 };
+    return { best: 0, gems: 0, skin: 0, owned: [0], seen: {}, tips: {}, mute: false, haptics: true, aim: 'auto', daily: { d: '', best: 0, tries: 0 }, streak: { d: '', n: 0 }, runs: 0 };
   }
   let save = defSave();
   function loadSave(data) {
@@ -102,9 +103,16 @@
     const out = Object.assign(defSave(), s || {});
     if (!Array.isArray(out.owned) || !out.owned.length) out.owned = [0];
     if (!out.owned.includes(out.skin)) out.skin = 0;
+    if (!['auto', 'classic', 'swipe'].includes(out.aim)) out.aim = 'auto';
+    if (!out.streak || typeof out.streak.n !== 'number') out.streak = { d: '', n: 0 };
     return out;
   }
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* sandboxed: snapshot still keeps it */ } }
+  function streakNow() {
+    const d = new Date(); d.setDate(d.getDate() - 1);
+    const yd = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return (save.streak.d === todayStr() || save.streak.d === yd) ? save.streak.n : 0;
+  }
   function dailyBest() { return save.daily.d === todayStr() ? save.daily.best : 0; }
   function bestForMode() { return mode === 'daily' ? dailyBest() : save.best; }
 
@@ -273,6 +281,7 @@
     P.slipCarry = null;
     P.vx = p.vx; P.vy = p.vy;
     stickFx(p, c, impact);
+    if (c.ny > 0.7 && state === 'play') tip('ceil2', save.aim === 'classic' ? 'Ceiling! Pull UP to drop off (or change aim style in Settings)' : save.aim === 'swipe' ? 'Ceiling! Swipe down to drop off' : 'Ceiling! Pull down to drop off, left and right work as usual');
     if (p.type === 'crumble' && p.crT < 0) { p.crT = 0.55; Sound.sfx.crumble(); }
     if (wall && state === 'play') tip('wall', 'Walls only hold you for a moment!');
   }
@@ -339,17 +348,24 @@
     const len = Math.hypot(dx, dy);
     if (len < DEAD) return { pow: 0, dx: 0, dy: -1 };
     let ux = dx / len, uy = dy / len;
+    let flip = false;
     if (P.st === 'stuck' && P.att) {
-      const n = P.att, dot = ux * n.nx + uy * n.ny;
-      if (dot < -0.3) return { pow: 0, dx: ux, dy: uy, bad: true };
+      const n = P.att;
+      let dot = ux * n.nx + uy * n.ny;
+      // Classic: a pull that aims into the surface does nothing. Pull back and Swipe mirror it instead,
+      // so you always leave the surface (e.g. on a ceiling, pulling down drops you) and left/right still work as usual.
+      if (dot < -0.3 && save.aim === 'classic') return { pow: 0, dx: ux, dy: uy, bad: true };
+      if (dot < 0) { ux -= 2 * dot * n.nx; uy -= 2 * dot * n.ny; dot = -dot; flip = true; }
       if (dot < 0.15) {
         ux += (0.15 - dot) * n.nx; uy += (0.15 - dot) * n.ny;
         const l = Math.hypot(ux, uy); ux /= l; uy /= l;
       }
     }
-    return { pow: clamp((len - DEAD) / (maxDrag - DEAD), 0, 1), dx: ux, dy: uy };
+    return { pow: clamp((len - DEAD) / (maxDrag - DEAD), 0, 1), dx: ux, dy: uy, flip };
   }
-  function curAim() { return drag ? aimFrom(drag.sx - drag.x, drag.sy - drag.y) : null; }
+  // Pull back: fling opposite the drag (a slingshot). Swipe: fling the way you drag.
+  function pullVec(d) { return save.aim === 'swipe' ? { dx: d.x - d.sx, dy: d.y - d.sy } : { dx: d.sx - d.x, dy: d.sy - d.y }; }
+  function curAim() { return drag ? aimFrom(pullVec(drag).dx, pullVec(drag).dy) : null; }
 
   function launch(raw) {
     if (P.st !== 'stuck' || P.dead) return false;
@@ -1045,14 +1061,16 @@
     const bx = P.x, by = P.y - cam.y;
     const pull = t < 0.15 ? 0 : t < 0.7 ? (t - 0.15) / 0.55 : 1;
     const e = 1 - Math.pow(1 - pull, 3);
-    const sx = bx - 44, sy = by - 64;
-    const fx = sx - e * 40, fy = sy + e * 58;
+    // Pull back: the finger moves down-left from above. Swipe: it moves up-right from below. Both fling up-right.
+    const sw = save.aim === 'swipe';
+    const ax = bx - 44, ay = by - 64, sx = sw ? ax - 40 : ax, sy = sw ? ay + 58 : ay;
+    const fx = sw ? sx + e * 40 : sx - e * 40, fy = sw ? sy - e * 58 : sy + e * 58;
     const al = t > 0.78 ? Math.max(0, 1 - (t - 0.78) / 0.12) : 1;
     ctx.globalAlpha = al * 0.9;
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2; ctx.setLineDash([4, 5]);
     ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(fx, fy); ctx.stroke(); ctx.setLineDash([]);
     // dotted preview, up and right
-    let dx = sx - fx, dy = sy - fy; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    let dx = 40, dy = -58; const l = Math.hypot(dx, dy); dx /= l; dy /= l;
     const sp = VMIN + (VMAX - VMIN) * e * 0.8;
     let vx = dx * sp, vy = dy * sp, x = bx, y = by;
     ctx.fillStyle = '#fff';
@@ -1097,6 +1115,20 @@
 
   function show(el, on) { el.classList.toggle('hidden', !on); }
 
+  const AIM_INFO = {
+    auto: 'Drag back and let go, like a slingshot. On ceilings and walls, pull any way: GLOOP always jumps away from the surface.',
+    classic: 'Strict slingshot: GLOOP always flies opposite your pull. On a ceiling you pull up to drop off.',
+    swipe: 'Swipe the way you want to fly. On a ceiling, swipe down to drop off.',
+  };
+  function refreshSettings() {
+    document.querySelectorAll('#sAim button').forEach(b => { const on = b.dataset.aim === save.aim; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    ui.sAimInfo.textContent = AIM_INFO[save.aim];
+    ui.sSound.textContent = save.mute ? 'Off' : 'On'; ui.sSound.classList.toggle('on', !save.mute);
+    ui.sHaptic.textContent = save.haptics ? 'On' : 'Off'; ui.sHaptic.classList.toggle('on', save.haptics);
+    const hint = save.aim === 'swipe' ? 'Swipe to fling' : 'Drag back, release to fling';
+    ui.hint.textContent = hint; ui.mhint.textContent = hint;
+  }
+  function openSettings() { refreshSettings(); show(ui.settings, true); }
   function refreshMenu() {
     ui.mGems.textContent = save.gems;
     ui.mEndless.classList.toggle('on', mode === 'endless');
@@ -1104,10 +1136,13 @@
     ui.mEndless.setAttribute('aria-pressed', mode === 'endless');
     ui.mDaily.setAttribute('aria-pressed', mode === 'daily');
     ui.mDaily.textContent = 'Daily #' + dailyNum();
+    const st = streakNow();
+    ui.mDaily.dataset.streak = st > 1 ? st : '';
     const b = bestForMode();
     ui.mBest.textContent = mode === 'daily'
       ? (b ? 'Today\u2019s best: ' + b + 'm' : 'Same tower for everyone today')
       : (b ? 'Best: ' + b + 'm' : 'How high can you climb?');
+    if (mode === 'daily' && streakNow() > 1) ui.mBest.textContent += ' \u00b7 ' + streakNow() + '-day streak';
     const sk = SKINS[viewSkin], owned = save.owned.includes(viewSkin);
     ui.skName.textContent = sk.name;
     ui.skBuy.classList.toggle('hidden', owned);
@@ -1156,6 +1191,12 @@
       const d = todayStr();
       if (save.daily.d !== d) save.daily = { d, best: 0, tries: 0 };
       save.daily.tries++;
+      if (save.streak.d !== d) {
+        const y = new Date(); y.setDate(y.getDate() - 1);
+        const yd = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
+        save.streak = { d, n: save.streak.d === yd ? save.streak.n + 1 : 1 };
+        if (save.streak.n > 1) setTimeout(() => toast(save.streak.n + '-day Daily streak!'), 700);
+      }
       prev = save.daily.best;
       if (maxH > save.daily.best) { save.daily.best = maxH; isBest = true; }
     } else {
@@ -1191,7 +1232,8 @@
     let sq = '';
     for (let i = 0; i <= zi; i++) sq += ZONE_SQ[i];
     const head = mode === 'daily' ? 'GLOOP Daily #' + dailyNum() : 'GLOOP';
-    return head + '\n' + sq + ' ' + maxH + 'm\nReached ' + ZONES[zi].name + ', ' + (deathCause === 'lava' ? 'then the lava got me.' : 'then I hit the spikes.') + '\nCan you climb higher?';
+    const stk = mode === 'daily' && save.streak.n > 1 ? ' \u00b7 ' + save.streak.n + '-day streak' : '';
+    return head + stk + '\n' + sq + ' ' + maxH + 'm\nReached ' + ZONES[zi].name + ', ' + (deathCause === 'lava' ? 'then the lava got me.' : 'then I hit the spikes.') + '\nCan you climb higher?';
   }
 
   function copyResult() {
@@ -1251,7 +1293,7 @@
     const end = e => {
       if (!drag || e.pointerId !== drag.id) return;
       drag.x = e.clientX; drag.y = e.clientY;
-      const raw = { dx: drag.sx - drag.x, dy: drag.sy - drag.y };
+      const raw = pullVec(drag);
       drag = null;
       let launched = false;
       if (!P.dead && (state === 'menu' || state === 'play')) {
@@ -1266,6 +1308,7 @@
     });
     document.addEventListener('pointerdown', () => Sound.init(), { capture: true });
     document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !ui.settings.classList.contains('hidden')) { show(ui.settings, false); refreshMenu(); return; }
       if (e.key === 'Escape' || e.key === 'p') { if (state === 'play') setPause(true); else if (state === 'paused') setPause(false); }
       if ((e.key === 'Enter' || e.key === ' ') && state === 'over' && !ui.over.classList.contains('lock')) { e.preventDefault(); retry(); }
     });
@@ -1282,6 +1325,14 @@
     click('pResume', () => setPause(false));
     click('pRestart', () => { show(ui.pause, false); retry(); });
     click('pMenu', toMenu);
+    click('setBtn', () => openSettings());
+    click('pSettings', () => openSettings());
+    click('sDone', () => { show(ui.settings, false); refreshMenu(); });
+    document.querySelectorAll('#sAim button').forEach(b => b.addEventListener('click', () => {
+      Sound.init(); Sound.sfx.click(); save.aim = b.dataset.aim; persist(); refreshSettings();
+    }));
+    click('sSound', () => { save.mute = !save.mute; Sound.setMuted(save.mute); persist(); refreshSettings(); refreshMenu(); });
+    click('sHaptic', () => { save.haptics = !save.haptics; persist(); refreshSettings(); buzz(12); });
     click('oRetry', () => { if (!ui.over.classList.contains('lock')) retry(); });
     click('oMenu', toMenu);
     click('oShare', copyResult);
@@ -1294,7 +1345,8 @@
       try { if (PLUG.StatusBar) PLUG.StatusBar.hide(); } catch (e) { /* ignore */ }
       if (PLUG.App) {
         PLUG.App.addListener('backButton', () => {
-          if (state === 'play') setPause(true);
+          if (!ui.settings.classList.contains('hidden')) { show(ui.settings, false); refreshMenu(); }
+          else if (state === 'play') setPause(true);
           else if (state === 'paused') setPause(false);
           else if (state === 'over') toMenu();
           else PLUG.App.exitApp();
@@ -1350,9 +1402,10 @@
     app = $('app'); canvas = $('c'); ctx = canvas.getContext('2d');
     ['hud', 'hNum', 'hBest', 'gNum', 'menu', 'mGems', 'mEndless', 'mDaily', 'mBest', 'skName', 'skBuy', 'skPrice', 'skState',
       'muteBtn', 'over', 'oTitle', 'oNum', 'oZone', 'oNew', 'oBest', 'oGems', 'oGemsNote', 'oNext', 'oNextName', 'oNextBar', 'oNextTxt',
-      'oNextDot', 'copyBox', 'copyText', 'pause', 'toast', 'banner', 'bBig', 'bSmall', 'hint', 'installBtn', 'iosHelp'].forEach(id => { ui[id] = $(id); });
+      'oNextDot', 'copyBox', 'copyText', 'pause', 'toast', 'banner', 'bBig', 'bSmall', 'hint', 'installBtn', 'iosHelp', 'settings', 'sAimInfo', 'sSound', 'sHaptic', 'mhint'].forEach(id => { ui[id] = $(id); });
     bindInput();
     setupPlatform();
+    refreshSettings();
     resize();
     toMenu();
     requestAnimationFrame(frame);

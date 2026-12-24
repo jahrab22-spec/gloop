@@ -1,6 +1,6 @@
 /* GLOOP offline cache. scripts/build.js stamps VERSION with a hash of the game files,
    so every new build replaces the old cache automatically. */
-const VERSION = '7e0baecf92';
+const VERSION = '533dbfe716';
 const CACHE = 'gloop-' + VERSION;
 const FILES = [
   './', 'index.html', 'audio.js', 'level.js', 'game.js', 'manifest.webmanifest',

@@ -58,7 +58,20 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #menu.away{opacity:0}
 #menu::before{content:"";position:absolute;left:0;right:0;top:0;height:50%;background:linear-gradient(#1b1016f2,#1b1016bf 62%,#1b101600)}
 #menu .bar{position:absolute;top:calc(var(--top) + 12px);left:12px;right:12px;display:flex;justify-content:space-between;align-items:center}
-#muteBtn{width:44px;height:44px;border-radius:50%;background:#00000059;display:grid;place-items:center}
+#muteBtn,.roundbtn{width:44px;height:44px;border-radius:50%;background:#00000059;display:grid;place-items:center}
+.roundbtn svg{width:22px;height:22px}
+#settings{z-index:30}
+.set-card{text-align:left}
+.set-card h2{text-align:center;margin-bottom:12px}
+.set-label{font-weight:700;font-size:14px;opacity:.7;margin-bottom:6px}
+.seg{display:flex;background:#21141b14;border-radius:14px;padding:4px;gap:4px}
+.seg button{flex:1;min-height:42px;border-radius:11px;font-weight:700;font-size:15px;color:var(--ink)}
+.seg button.on{background:var(--lime);box-shadow:0 2px 0 var(--lime-d)}
+#sAimInfo{font-size:14px;line-height:1.35;min-height:57px;margin:10px 2px 8px;opacity:.85}
+.set-row{display:flex;align-items:center;justify-content:space-between;padding:8px 2px;border-top:1px solid #21141b1a;font-weight:700}
+.tog{min-width:64px;min-height:40px;border-radius:999px;background:#21141b1f;font-weight:700;color:var(--ink)}
+.tog.on{background:var(--lime);box-shadow:0 2px 0 var(--lime-d)}
+#mDaily[data-streak]:not([data-streak=""])::after{content:attr(data-streak);display:inline-grid;place-items:center;min-width:20px;height:20px;margin-left:6px;padding:0 5px;border-radius:99px;background:var(--lava);color:#fff;font-size:12px;vertical-align:2px}
 #muteBtn svg{width:22px;height:22px}
 #muteBtn .x{display:none}
 #muteBtn.off .w{display:none}
@@ -163,6 +176,9 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
       <div class="pill"><i class="gem"></i><span id="mGems">0</span></div>
       <div class="bar-r">
       <button id="installBtn" class="inst hidden">Install app</button>
+      <button id="setBtn" class="roundbtn" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff4e2"><circle cx="12" cy="12" r="8.6" stroke-width="3.4" stroke-dasharray="3.38 3.38" transform="rotate(11 12 12)"/><circle cx="12" cy="12" r="6.2" stroke-width="2.6"/><circle cx="12" cy="12" r="2" fill="#fff4e2" stroke="none"/></svg>
+      </button>
       <button id="muteBtn" aria-label="Sound on">
         <svg viewBox="0 0 24 24" fill="none" stroke="#fff4e2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z" fill="#fff4e2"/><path class="w" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="x" d="M16 9.5l5 5m0-5l-5 5"/></svg>
       </button>
@@ -177,7 +193,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
       </div>
       <div id="mBest"></div>
     </div>
-    <div class="mhint">Drag back, release to fling</div>
+    <div class="mhint" id="mhint">Drag back, release to fling</div>
     <div class="skinfo">
       <div class="skrow">
         <button id="skPrev" class="arrow" aria-label="Previous skin">&#8249;</button>
@@ -227,7 +243,24 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
       <h2>Paused</h2>
       <button id="pResume" class="btn go">Resume</button>
       <button id="pRestart" class="btn">Restart</button>
+      <button id="pSettings" class="btn">Settings</button>
       <button id="pMenu" class="btn">Menu</button>
+    </div>
+  </div>
+
+  <div id="settings" class="layer dim hidden">
+    <div class="card set-card">
+      <h2>Settings</h2>
+      <div class="set-label">Aim style</div>
+      <div id="sAim" class="seg" role="group" aria-label="Aim style">
+        <button data-aim="auto">Pull back</button>
+        <button data-aim="classic">Classic</button>
+        <button data-aim="swipe">Swipe</button>
+      </div>
+      <p id="sAimInfo"></p>
+      <div class="set-row"><span>Sound</span><button id="sSound" class="tog">On</button></div>
+      <div class="set-row"><span>Vibration</span><button id="sHaptic" class="tog">On</button></div>
+      <button id="sDone" class="btn go">Done</button>
     </div>
   </div>
 </div>
